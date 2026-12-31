@@ -1,4 +1,4 @@
-# MedCortex — AI medical assistant (DEPI project)
+# MedCortex - AI medical assistant (DEPI project)
 
 MedCortex is the project I built during the Generative AI track of the Digital Egypt Pioneers Initiative (DEPI). It is a medical assistant you can chat with: it answers health questions from a medical knowledge base and shows the sources it used, reads an uploaded lab report, prescription or photo of a condition, takes voice input, and suggests doctors and hospitals in Egypt.
 
@@ -8,14 +8,32 @@ The presentation files in the repository root (`Medora documentation.pdf` and `M
 
 ## What it does
 
-- **Chat** — type a health question and get an answer built from retrieved medical text, with the sources listed next to it. Questions are also routed to focused branches for drugs, nutrition and rehabilitation.
-- **A photo of a condition** — upload a photo of a skin condition, a wound, a rash or an eye. The vision model gives one primary diagnosis with a probability level, then two or three alternatives ranked most likely to least likely, each with the visual clue behind it, and home care tips for the primary one.
-- **A file or a scan** — upload a lab report, prescription, referral, discharge summary, radiology report, ECG, X-ray, CT, MRI or ultrasound, as an image or a PDF. The backend classifies the file first, runs OCR when the text is scanned, uses the vision model to read the medical content, and turns it into structured context. The answer then lists the lab values with their normal ranges, the medications and doses, and an impression of the likely conditions.
-- **Voice** — record a question in the browser; it is transcribed with Whisper through Groq and sent as text.
-- **Lab values** — reference ranges are resolved in code, so the answer reports the value, the normal range and whether it is outside it.
-- **Doctors and hospitals** — the answer can recommend a specialty and nearby clinics through Google Places, and hospital search uses a local Egyptian hospitals file.
-- **Conversations** — sign up or log in, keep several conversations, rename or delete them, search your history, mark favourites and leave feedback on an answer.
-- **Safety layer** — responses are checked before they are returned: confidence thresholds, a hallucination check, a citation validator and a medical disclaimer.
+- **Chat**: type a health question and get an answer built from retrieved medical text, with the sources listed next to it. Questions are also routed to focused branches for drugs, nutrition and rehabilitation.
+- **Your doctor's report, explained**: if you come home with a lab report, test results or a prescription from your doctor and the numbers or the terms mean nothing to you, upload it and the assistant goes through it the way a doctor would in the consultation room. For a lab report it lists every value with its result, unit, normal range and whether it is low, normal or high, gives one plain sentence on what each value means, then separates the results that are reassuring from the ones worth discussing with your doctor. For a prescription it lists every drug with the dose, how to take it, how often, for how long, what it is for and the main warnings. It ends with a short overall impression and a next step, in plain words, with the exact numbers and names kept.
+- **A photo of a condition**: upload a photo of a skin condition, a wound, a rash or an eye. The vision model gives one primary diagnosis with a probability level, then two or three alternatives ranked most likely to least likely, each with the visual clue behind it, and home care tips for the primary one.
+- **A file or a scan**: upload a lab report, prescription, referral, discharge summary, radiology report, ECG, X-ray, CT, MRI or ultrasound, as an image or a PDF. The backend classifies the file first, runs OCR when the text is scanned, uses the vision model to read the medical content, and turns it into structured context. The answer then lists the lab values with their normal ranges, the medications and doses, and an impression of the likely conditions.
+- **Voice**: record a question in the browser; it is transcribed with Whisper through Groq and sent as text.
+- **Lab values**: reference ranges are resolved in code, so the answer reports the value, the normal range and whether it is outside it.
+- **Doctors and hospitals**: when the case needs a doctor, the answer names the specialty and how soon to go, and the doctors tab shows nearby doctors with their phone number and rating; it also searches a local Egyptian doctors database by area or governorate, adds doctors from a US registry, and searches hospitals from a local Egyptian hospitals file. The detail is in [Doctors](#doctors).
+- **Conversations**: sign up or log in, keep several conversations, rename or delete them, search your history, mark favourites and leave feedback on an answer.
+- **Safety layer**: responses are checked before they are returned: confidence thresholds, a hallucination check, a citation validator and a medical disclaimer.
+
+## Doctors
+
+The doctors tab is built from three sources, and they answer two different questions: who is closest to me right now, and who is in my area at all.
+
+**Nearby doctors, when the case needs one.** For any message that describes a symptom, the model adds a referral to the answer with a specialty, a reason and an urgency level (routine, soon or urgent), and the app looks for doctors around your location: a Google Places nearby search inside a 5 km radius, ranked by distance, five results. Each card shows the name, the address, the phone number, the rating with its number of reviews, and a link to open the place on Maps. This path needs the browser location and `GOOGLE_PLACES_API_KEY`; without either, it falls back to the doctors the backend returns.
+
+**Egyptian doctors, searched by area.** A local database of Egyptian clinics and doctors (the `clinics_doctors_egypt` namespace in Pinecone) is the wider search:
+
+- it takes your location from the browser, or the place you name in the question;
+- it keeps the doctors inside that area and orders them by distance in rings of 20, 40 and 60 km, so the closest come first, with how well the specialty matches, the rating and the number of reviews deciding the order inside each ring;
+- name a governorate, a city or a district and the search covers that whole area instead of the streets around you, so you can look at doctors across the governorate or further out;
+- each card shows the name, the specialty, the address, the phone number and the rating with its review count.
+
+The area search uses Egypt's administrative boundaries from a GeoJSON file at `new nodes/egypt_boundaries.geojson` relative to the repository root. That file is not in the repository, so add it to get the governorate and district search; without it the search falls back to your coordinates, or to Cairo if there is no location at all.
+
+**Foreign doctors.** The US NPPES NPI Registry, which is free and needs no key: three doctors per specialty, with the name, the specialty, the address and the phone.
 
 ## How the pieces fit
 
@@ -225,13 +243,13 @@ All routes are on the backend at port 8000.
 
 ## Models and data
 
-- **Chat and reasoning** — `llama-3.3-70b-versatile` through Groq (`MODEL_CHAT`). The answer is written only from the retrieved context, and a response validator checks it before it is returned.
-- **Vision** — Gemini for lab reports, prescriptions and medical images (`MODEL_VISION`, default `gemini-3.5-flash`, with `gemini-2.5-flash` as fallback). A second vision path for skin, wound and eye photos uses Groq's Llama 4 vision models, and its prompt asks for one primary diagnosis followed by ranked alternatives instead of a flat list.
-- **Speech-to-text** — `whisper-large-v3-turbo` through Groq.
-- **Embeddings and retrieval** — `BAAI/bge-large-en-v1.5` with Pinecone, index `medical-assistant`, namespace `medical_textbooks_base`. The knowledge base was built from NIH MedlinePlus health topics and four clinical textbooks, chunked and embedded once, then reused at query time.
-- **Hospitals** — `egypt_hospitals_full.json` in the repository root.
-- **Prompts** — the system, diagnosis, lab, drug, vision and report prompts are in `app/ai/prompts/`.
-- **File types** — the classifier sorts an upload into prescription, laboratory report, referral, insurance form, discharge summary, radiology report, ECG, skin image, eye image, wound, X-ray, CT, MRI or ultrasound, and the pipeline routes each one to OCR, vision or both.
+- **Chat and reasoning**: `llama-3.3-70b-versatile` through Groq (`MODEL_CHAT`). The answer is written only from the retrieved context, and a response validator checks it before it is returned.
+- **Vision**: Gemini for lab reports, prescriptions and medical images (`MODEL_VISION`, default `gemini-3.5-flash`, with `gemini-2.5-flash` as fallback). A second vision path for skin, wound and eye photos uses Groq's Llama 4 vision models, and its prompt asks for one primary diagnosis followed by ranked alternatives instead of a flat list.
+- **Speech-to-text**: `whisper-large-v3-turbo` through Groq.
+- **Embeddings and retrieval**: `BAAI/bge-large-en-v1.5` with Pinecone, index `medical-assistant`, namespace `medical_textbooks_base`. The knowledge base was built from NIH MedlinePlus health topics and four clinical textbooks, chunked and embedded once, then reused at query time.
+- **Hospitals**: `egypt_hospitals_full.json` in the repository root.
+- **Prompts**: the system, diagnosis, lab, drug, vision and report prompts are in `app/ai/prompts/`.
+- **File types**: the classifier sorts an upload into prescription, laboratory report, referral, insurance form, discharge summary, radiology report, ECG, skin image, eye image, wound, X-ray, CT, MRI or ultrasound, and the pipeline routes each one to OCR, vision or both.
 
 ## Tests
 
